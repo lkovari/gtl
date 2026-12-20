@@ -6,9 +6,11 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.lkovari.mobile.apps.gtl.GtlApplication
 import com.lkovari.mobile.apps.gtl.diagnostics.AppErrorLog
+import com.lkovari.mobile.apps.gtl.engine.ClassifiedDownloadFailure
+import com.lkovari.mobile.apps.gtl.engine.MapDownloadFailure
+import com.lkovari.mobile.apps.gtl.engine.MapDownloadWork
 import com.lkovari.mobile.apps.gtl.engine.OsmMapFile
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.CancellationException
 
 class OsmDownloadWorker(
@@ -46,31 +48,39 @@ class OsmDownloadWorker(
             )
             if (!OsmMapFile.isReadable(temp)) {
                 temp.delete()
-                return failure(OsmDownloadBudget.ReasonOther)
+                return failure(MapDownloadFailure.ReasonInvalidMap)
             }
             if (!temp.renameTo(target)) {
                 temp.copyTo(target, overwrite = true)
                 temp.delete()
             }
             if (!OsmMapFile.isReadable(target)) {
-                return failure(OsmDownloadBudget.ReasonOther)
+                return failure(MapDownloadFailure.ReasonInvalidMap)
             }
             (applicationContext as? GtlApplication)?.osmMapStore?.notifyMapsChanged()
             Result.success(workDataOf(KEY_FILE to target.absolutePath))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (stop: MapDownloadStop) {
-            temp.delete()
             AppErrorLog.record("osm.download", stop)
-            failure(stop.reason)
-        } catch (error: IOException) {
-            AppErrorLog.record("osm.download", error)
-            Result.retry()
+            settle(stop.reason, stop.transient, temp)
         } catch (error: Exception) {
             AppErrorLog.record("osm.download", error)
-            temp.delete()
-            failure(OsmDownloadBudget.ReasonOther)
+            val classified = MapDownloadFailure.classify(error)
+            settle(classified.reason, classified.transient, temp)
         }
+    }
+
+    private fun settle(reason: String, transient: Boolean, temp: File): Result {
+        val decision = MapDownloadWork.decide(
+            ClassifiedDownloadFailure(reason, transient),
+            runAttemptCount
+        )
+        if (decision.action == MapDownloadWork.ActionRetry) {
+            return Result.retry()
+        }
+        temp.delete()
+        return failure(decision.reason)
     }
 
     private fun failure(reason: String): Result {

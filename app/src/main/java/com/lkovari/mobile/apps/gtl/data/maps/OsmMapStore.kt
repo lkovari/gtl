@@ -1,6 +1,10 @@
 package com.lkovari.mobile.apps.gtl.data.maps
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.Uri
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -8,6 +12,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.lkovari.mobile.apps.gtl.engine.MapDownloadFailure
 import com.lkovari.mobile.apps.gtl.engine.OsmMapFile
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +35,8 @@ data class OsmDownloadState(
     val progress: Int,
     val failed: Boolean,
     val totalBytes: Long = 0L,
-    val failureReason: String? = null
+    val failureReason: String? = null,
+    val offerRecovery: Boolean = false
 )
 
 class OsmMapStore(private val context: Context) {
@@ -40,6 +46,33 @@ class OsmMapStore(private val context: Context) {
     val downloadedRevision: StateFlow<Int> = _downloadedRevision.asStateFlow()
     private val _regionSizes = MutableStateFlow<Map<String, Long>>(emptyMap())
     val regionSizes: StateFlow<Map<String, Long>> = _regionSizes.asStateFlow()
+    private val _importFailures = MutableStateFlow<Map<String, String>>(emptyMap())
+    val importFailures: StateFlow<Map<String, String>> = _importFailures.asStateFlow()
+    private val _importing = MutableStateFlow<Set<String>>(emptySet())
+    val importing: StateFlow<Set<String>> = _importing.asStateFlow()
+    private val online = MutableStateFlow(MapDownloadNetwork.online(context.applicationContext))
+
+    init {
+        val manager = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+        manager?.registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    online.value = MapDownloadNetwork.online(context.applicationContext)
+                }
+
+                override fun onLost(network: Network) {
+                    online.value = MapDownloadNetwork.online(context.applicationContext)
+                }
+
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    networkCapabilities: NetworkCapabilities
+                ) {
+                    online.value = MapDownloadNetwork.online(context.applicationContext)
+                }
+            }
+        )
+    }
 
     fun downloadedFile(regionId: String): File? {
         val file = File(mapsDir, "$regionId.map")
@@ -68,7 +101,68 @@ class OsmMapStore(private val context: Context) {
         }
     }
 
+    fun clearImportFailure(regionId: String) {
+        _importFailures.value = _importFailures.value - regionId
+    }
+
+    fun setImportFailure(regionId: String, reason: String) {
+        _importFailures.value = _importFailures.value + (regionId to reason)
+    }
+
+    suspend fun importPickedFile(regionId: String, uri: Uri, tuhu: Boolean): String? {
+        if (regionId in _importing.value) {
+            return null
+        }
+        _importing.value = _importing.value + regionId
+        return try {
+            withContext(Dispatchers.IO) {
+            mapsDir.mkdirs()
+            val incoming = File(mapsDir, "$regionId.import.part")
+            val maxBytes = if (tuhu) MapFileImport.tuhuMaxBytes() else MapFileImport.osmMaxBytes()
+            val copied = try {
+                val input = context.contentResolver.openInputStream(uri)
+                if (input == null) {
+                    MapDownloadFailure.ReasonInvalidMap
+                } else {
+                    input.use { stream ->
+                        MapFileImport.copyUri(stream, incoming, maxBytes)
+                    }
+                }
+            } catch (error: Exception) {
+                MapDownloadFailure.classify(error).reason
+            }
+            if (copied != null) {
+                incoming.delete()
+                setImportFailure(regionId, copied)
+                return@withContext copied
+            }
+            val reason = if (tuhu) {
+                MapFileImport.installTuhu(
+                    incoming,
+                    mapsDir,
+                    File(context.filesDir, "tuhu"),
+                    context.cacheDir
+                )
+            } else {
+                MapFileImport.installOsm(incoming, mapsDir, regionId)
+            }
+            incoming.delete()
+            if (reason == null) {
+                clearImportFailure(regionId)
+                workManager.cancelUniqueWork(workName(regionId))
+                notifyMapsChanged()
+            } else {
+                setImportFailure(regionId, reason)
+            }
+            reason
+            }
+        } finally {
+            _importing.value = _importing.value - regionId
+        }
+    }
+
     fun enqueue(region: OsmRegion, title: String) {
+        clearImportFailure(region.id)
         val request = OneTimeWorkRequestBuilder<OsmDownloadWorker>()
             .setConstraints(
                 Constraints.Builder()
@@ -111,6 +205,10 @@ class OsmMapStore(private val context: Context) {
         workManager.cancelUniqueWork(workName(regionId))
         File(mapsDir, "$regionId.map.part").delete()
         File(mapsDir, "$regionId.map").delete()
+        File(mapsDir, "$regionId.import.part").delete()
+        File(mapsDir, "$regionId.map.import").delete()
+        File(mapsDir, "$regionId.map.bak").delete()
+        clearImportFailure(regionId)
         notifyMapsChanged()
     }
 
@@ -119,22 +217,46 @@ class OsmMapStore(private val context: Context) {
     }
 
     fun observe(regionId: String): Flow<OsmDownloadState> {
-        return workManager.getWorkInfosForUniqueWorkFlow(workName(regionId)).map { infos ->
+        return combine(
+            workManager.getWorkInfosForUniqueWorkFlow(workName(regionId)),
+            importFailures,
+            importing,
+            downloadedRevision,
+            online
+        ) { infos, failures, importingIds, _, onlineNow ->
             val info = infos.firstOrNull()
             val progress = info?.progress?.getInt(OsmDownloadWorker.KEY_PROGRESS, 0) ?: 0
             val totalBytes = info?.progress?.getLong(OsmDownloadWorker.KEY_TOTAL, 0L) ?: 0L
-            val failed = info?.state == WorkInfo.State.FAILED
+            val workFailed = info?.state == WorkInfo.State.FAILED
+            val workReason = if (workFailed) {
+                info.outputData.getString(OsmDownloadWorker.KEY_REASON)
+            } else {
+                null
+            }
+            val importReason = failures[regionId]
+            val importingNow = regionId in importingIds
+            val installed = downloadedFile(regionId) != null
+            val waitingOffline = MapDownloadRowStatus.waitingOffline(
+                enqueued = info?.state == WorkInfo.State.ENQUEUED,
+                online = onlineNow
+            )
             OsmDownloadState(
                 regionId = regionId,
-                running = info?.state == WorkInfo.State.RUNNING || info?.state == WorkInfo.State.ENQUEUED,
+                running = info?.state == WorkInfo.State.RUNNING ||
+                    (info?.state == WorkInfo.State.ENQUEUED && onlineNow) ||
+                    importingNow,
                 progress = progress,
-                failed = failed,
+                failed = MapDownloadRowStatus.failed(
+                    workFailed = workFailed,
+                    importFailed = importReason != null,
+                    importing = importingNow,
+                    installed = installed,
+                    waitingOffline = waitingOffline
+                ),
                 totalBytes = totalBytes,
-                failureReason = if (failed) {
-                    info.outputData.getString(OsmDownloadWorker.KEY_REASON)
-                } else {
-                    null
-                }
+                failureReason = importReason ?: workReason
+                    ?: if (waitingOffline) MapDownloadFailure.ReasonOffline else null,
+                offerRecovery = MapDownloadRowStatus.offerRecovery(workReason, installed)
             )
         }
     }

@@ -74,6 +74,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,6 +115,8 @@ import com.lkovari.mobile.apps.gtl.engine.SavedTrackCard
 import com.lkovari.mobile.apps.gtl.engine.ThemeMode
 import com.lkovari.mobile.apps.gtl.engine.Units
 import com.lkovari.mobile.apps.gtl.engine.UsageType
+import com.lkovari.mobile.apps.gtl.ui.MapDownloadFailureBlock
+import com.lkovari.mobile.apps.gtl.ui.downloadFailureRes
 import com.lkovari.mobile.apps.gtl.ui.rememberMapDownloadStart
 import com.lkovari.mobile.apps.gtl.ui.usageIcon
 import java.util.Locale
@@ -1001,12 +1005,7 @@ private fun osmRegionDetail(
 
 @Composable
 private fun downloadFailureText(reason: String?): String {
-    val res = when (reason) {
-        OsmDownloadBudget.ReasonTooLarge -> R.string.osm_too_large
-        OsmDownloadBudget.ReasonNoSpace -> R.string.osm_no_space
-        else -> R.string.osm_failed
-    }
-    return stringResource(res)
+    return stringResource(downloadFailureRes(reason))
 }
 
 private fun partBytes(context: android.content.Context, regionId: String): Long {
@@ -1050,6 +1049,9 @@ private fun OsmRow(
         downloaded && viewModel.isRegionInUse(region)
     }
     var pendingDelete by rememberSaveable { mutableStateOf(false) }
+    val pickMap = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        viewModel.importRegionMap(region, uri)
+    }
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1100,7 +1102,13 @@ private fun OsmRow(
             Text("${download.progress} %", style = MaterialTheme.typography.labelMedium)
         }
         if (download.failed) {
-            Text(downloadFailureText(download.failureReason), color = MaterialTheme.colorScheme.error)
+            MapDownloadFailureBlock(
+                reason = download.failureReason,
+                downloadUrl = region.url,
+                offerRecovery = download.offerRecovery,
+                pickEnabled = !download.running,
+                onPickFile = { pickMap.launch(arrayOf("*/*")) }
+            )
         } else if (blockReason != null) {
             Text(downloadFailureText(blockReason), color = MaterialTheme.colorScheme.error)
         }

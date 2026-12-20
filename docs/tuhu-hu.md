@@ -25,6 +25,8 @@ User-Agent: `GPS Track Logger` (ugyanaz, mint az OSM worker).
 
 Sikertelen magic/méret: zip.part, staging és extract törlődik; a korábbi érvényes `tuhu.map` megmarad.
 
+A sor minden letöltési hibánál a saját okát írja ki (érvénytelen tanúsítvány, nincs hálózat, időtúllépés, HTTP, nem használható térkép, túl nagy fájl, nincs elég hely). Átmeneti hiba korlátozott újrapróbálás után áll le. Lejárt vagy más okból érvénytelen HTTPS-tanúsítványnál az app nem tölti le a zipet, HTTP tartalék nincs. A sor ekkor a **Letöltés böngészőben** gombbal ugyanazt a HTTPS URL-t nyitja az alapértelmezett böngészőben, a **Fájl kiválasztása** pedig a rendszer fájlválasztóját. Az app nem járja be a Letöltések mappát. A kiválasztott zip a meglévő kicsomagolással, a kész `.map` ugyanazzal a magic/méret ellenőrzéssel kerül a `tuhu.map` helyére. Rossz fájl a korábbi érvényes térképet meghagyja. A már letöltött Turistautak térkép használható marad.
+
 Törlés: OSM letöltő lista **fölött** Turistautak sor. Ha a törölt fájl volt a kiválasztott térkép → `selectedMapFile=""` és Google Maps (`useOfflineMap=false`). Más OSM régiók a lemezen maradhatnak. **Használható** / **Használatban**: egyszerre csak egy térkép lehet Használatban (egy OSM-régió vagy Turistautak). Használatban megnyomása Google Térképre vált.
 
 ---

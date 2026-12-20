@@ -14,9 +14,11 @@ import com.lkovari.mobile.apps.gtl.diagnostics.RecordingInterruptNotice
 import com.lkovari.mobile.apps.gtl.data.db.GpsEventEntity
 import com.lkovari.mobile.apps.gtl.data.db.TrackSessionEntity
 import com.lkovari.mobile.apps.gtl.data.db.toStoredCard
+import android.net.Uri
 import com.lkovari.mobile.apps.gtl.data.maps.OsmCatalog
 import com.lkovari.mobile.apps.gtl.data.maps.OsmDownloadState
 import com.lkovari.mobile.apps.gtl.data.maps.OsmRegion
+import com.lkovari.mobile.apps.gtl.tuhu.TuhuCatalog
 import com.lkovari.mobile.apps.gtl.data.prefs.GoogleMapLayer
 import com.lkovari.mobile.apps.gtl.data.prefs.GtlSettings
 import com.lkovari.mobile.apps.gtl.domain.GpxExportUseCase
@@ -1190,6 +1192,15 @@ class GtlViewModel(application: Application) : AndroidViewModel(application) {
         app.osmMapStore.enqueue(region, title)
     }
 
+    fun importRegionMap(region: OsmRegion, uri: Uri?) {
+        if (uri == null) {
+            return
+        }
+        viewModelScope.launch {
+            app.osmMapStore.importPickedFile(region.id, uri, tuhu = false)
+        }
+    }
+
     fun observeDownload(regionId: String): kotlinx.coroutines.flow.Flow<OsmDownloadState> {
         return app.osmMapStore.observe(regionId)
     }
@@ -1368,6 +1379,15 @@ class GtlViewModel(application: Application) : AndroidViewModel(application) {
 
     fun downloadTuhu(title: String) {
         app.tuhuMapStore.enqueue(title)
+    }
+
+    fun importTuhuMap(uri: Uri?) {
+        if (uri == null) {
+            return
+        }
+        viewModelScope.launch {
+            app.osmMapStore.importPickedFile(TuhuCatalog.REGION_ID, uri, tuhu = true)
+        }
     }
 
     fun observeTuhuDownload(): kotlinx.coroutines.flow.Flow<OsmDownloadState> {

@@ -1,9 +1,11 @@
 package com.lkovari.mobile.apps.gtl.tuhu
 
 import com.lkovari.mobile.apps.gtl.engine.OsmMapFile
+import java.io.EOFException
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
 data class TuhuZipExtract(
@@ -26,7 +28,15 @@ object TuhuZip {
             destDir.deleteRecursively()
         }
         destDir.mkdirs()
-        unzip(zip, destDir, maxEntries, maxUncompressedBytes)
+        try {
+            unzip(zip, destDir, maxEntries, maxUncompressedBytes)
+        } catch (error: ZipException) {
+            destDir.deleteRecursively()
+            throw error
+        } catch (error: EOFException) {
+            destDir.deleteRecursively()
+            throw ZipException(error.message)
+        }
         val maps = destDir.walkTopDown()
             .filter { it.isFile && it.extension.equals("map", ignoreCase = true) }
             .filter { OsmMapFile.isReadable(it) }

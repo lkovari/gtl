@@ -1,12 +1,14 @@
 package com.lkovari.mobile.apps.gtl.data.maps
 
+import com.lkovari.mobile.apps.gtl.engine.MapDownloadFailure
+
 object OsmDownloadBudget {
     const val MaxBytes = 4L * 1024L * 1024L * 1024L
     const val ReserveBytes = 64L * 1024L * 1024L
     const val SpaceCheckStride = 8L * 1024L * 1024L
-    const val ReasonTooLarge = "too_large"
-    const val ReasonNoSpace = "no_space"
-    const val ReasonOther = "other"
+    const val ReasonTooLarge = MapDownloadFailure.ReasonTooLarge
+    const val ReasonNoSpace = MapDownloadFailure.ReasonNoSpace
+    const val ReasonOther = MapDownloadFailure.ReasonOther
 
     fun rejection(contentLength: Long, usableSpace: Long, alreadyOnDisk: Long = 0L): String? {
         if (usableSpace <= ReserveBytes) {

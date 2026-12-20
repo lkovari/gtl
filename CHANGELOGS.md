@@ -9,6 +9,16 @@ Canonical history is this file. Play Console what’s-new: [docs/play-console/wh
 
 ## [Unreleased]
 
+### Fixed
+
+- Offline map download no longer sits at 0% with no message when the server HTTPS certificate is invalid, the phone is offline, the transfer times out, or the server refuses the file. The row names the reason. Transient errors retry a few times, then fail with that reason. An invalid certificate fails immediately. HTTPS stays strict: the app does not accept an expired certificate and does not fall back to HTTP.
+- When the certificate is invalid, the row offers **Download in browser** (the same HTTPS URL, default browser) and **Choose file** (system file picker). The app does not scan the Downloads folder. A picked OSM `.map`, or a Turistautak zip or `.map`, is checked and installed the same way as a finished in-app download. A bad pick keeps any previous valid map. A map already on the phone stays usable.
+
+### Magyar
+
+- Az offline térkép letöltése érvénytelen HTTPS-tanúsítványnál, hálózat nélkül, időtúllépéskor vagy visszautasított fájlnál nem marad 0%-on üzenet nélkül. A sor kiírja az okot. Az átmeneti hibát néhányszor újrapróbálja, aztán azzal az okkal leáll. Érvénytelen tanúsítványnál azonnal leáll. A HTTPS szigorú marad: az app nem fogad el lejárt tanúsítványt, és nem vált HTTP-re.
+- Érvénytelen tanúsítványnál a sor felajánlja a **Letöltés böngészőben** gombot (ugyanaz a HTTPS cím, alapértelmezett böngésző) és a **Fájl kiválasztása** gombot (rendszer fájlválasztó). Az app nem járja be a Letöltések mappát. A kiválasztott OSM `.map`, illetve Turistautak zip vagy `.map` ugyanazzal az ellenőrzéssel kerül a helyére, mint a kész saját letöltés. Rossz fájl esetén a korábbi érvényes térkép megmarad. A telefonon már meglévő térkép használható marad.
+
 ## [2.0.25] — 2026-11-01
 
 Play production track **43 (2.0.25)** (signed AAB). Pause waypoint kept before Stop; QNH from weather model or METAR at startup.

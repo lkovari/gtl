@@ -22,13 +22,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.lkovari.mobile.apps.gtl.R
-import com.lkovari.mobile.apps.gtl.data.maps.OsmDownloadBudget
 import com.lkovari.mobile.apps.gtl.data.maps.OsmDownloadState
+import com.lkovari.mobile.apps.gtl.ui.MapDownloadFailureBlock
 import com.lkovari.mobile.apps.gtl.ui.rememberMapDownloadStart
 import com.lkovari.mobile.apps.gtl.viewmodel.GtlViewModel
 
@@ -49,6 +51,9 @@ fun TuhuDownloadRow(viewModel: GtlViewModel) {
         downloaded && viewModel.isTuhuInUse()
     }
     var pendingDelete by rememberSaveable { mutableStateOf(false) }
+    val pickMap = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        viewModel.importTuhuMap(uri)
+    }
     val title = stringResource(R.string.tuhu_label)
     val startDownload = rememberMapDownloadStart {
         viewModel.downloadTuhu(title)
@@ -99,12 +104,13 @@ fun TuhuDownloadRow(viewModel: GtlViewModel) {
             Text("${download.progress} %", style = MaterialTheme.typography.labelMedium)
         }
         if (download.failed) {
-            val failure = when (download.failureReason) {
-                OsmDownloadBudget.ReasonTooLarge -> R.string.osm_too_large
-                OsmDownloadBudget.ReasonNoSpace -> R.string.osm_no_space
-                else -> R.string.tuhu_failed
-            }
-            Text(stringResource(failure), color = MaterialTheme.colorScheme.error)
+            MapDownloadFailureBlock(
+                reason = download.failureReason,
+                downloadUrl = TuhuCatalog.ZIP_URL,
+                offerRecovery = download.offerRecovery,
+                pickEnabled = !download.running,
+                onPickFile = { pickMap.launch(arrayOf("*/*")) }
+            )
         }
     }
     if (pendingDelete) {

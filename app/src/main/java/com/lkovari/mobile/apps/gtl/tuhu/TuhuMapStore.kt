@@ -27,6 +27,7 @@ class TuhuMapStore(
     }
 
     fun enqueue(title: String) {
+        osmMapStore.clearImportFailure(TuhuCatalog.REGION_ID)
         val request = OneTimeWorkRequestBuilder<TuhuDownloadWorker>()
             .setConstraints(
                 Constraints.Builder()
